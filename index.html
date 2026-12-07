@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="ja" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CogniWheel（コグニホイール） - 認知科学に基づくタスク＆習慣管理</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans JP -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Canvas Confetti for completion celebration -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', 'sans-serif'],
+                    },
+                    colors: {
+                        cognitive: {
+                            sage: '#84A59D',
+                            blue: '#90BE6D',
+                            sky: '#8ECAE6',
+                            amber: '#F6BD60',
+                            lavender: '#CDB4DB',
+                            coral: '#F28482',
+                            sand: '#F7EDE2',
+                            bg: '#F8FAFC'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #F6F8F7;
+            color: #1E293B;
+        }
+        .smooth-transition {
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        /* SVG Pie Slice Hover & Highlight Effect */
+        .pie-slice {
+            transition: transform 0.25s ease, opacity 0.25s ease, filter 0.25s ease;
+            transform-origin: 50px 50px;
+            cursor: pointer;
+        }
+        .pie-slice:hover, .pie-slice.highlighted {
+            transform: scale(1.04);
+            filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.12));
+        }
+        .pie-slice.dimmed {
+            opacity: 0.45;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+    </style>
+</head>
+<body class="min-h-full flex flex-col antialiased selection:bg-teal-100 selection:text-teal-900">
+
+    <!-- 優しいトースト通知 -->
+    <div id="toast" class="fixed bottom-6 right-6 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-slate-800/95 backdrop-blur text-white px-5 py-3.5 rounded-2xl shadow-xl flex items-center space-x-3 text-sm max-w-sm border border-slate-700">
+        <span id="toast-icon" class="text-lg">✨</span>
+        <span id="toast-msg" class="leading-snug font-medium">通知メッセージ</span>
+    </div>
+
+    <!-- ワーキングメモリ上限警告モーダル -->
+    <div id="limit-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300 p-4">
+        <div class="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100 transform scale-95 transition-transform duration-300" id="modal-content">
+            <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl mb-4">
+                🧠
+            </div>
+            <h3 class="text-xl font-bold text-slate-900 mb-2">ワーキングメモリが満杯です（7 / 7枠）</h3>
+            <p class="text-slate-600 text-sm leading-relaxed mb-4">
+                認知科学の<strong>「マジカルナンバー 5±2」</strong>によると、人間の脳が一度に意識して処理できる情報の限界は<strong>5〜7個</strong>です。
+            </p>
+            <div class="bg-slate-50 rounded-2xl p-4 mb-6 border border-slate-200/70 text-xs text-slate-600 space-y-1.5">
+                <p class="font-bold text-slate-800">💡 脳のパフォーマンスを守るために：</p>
+                <p>・今あるタスクを1つ完了させて「メモリ枠」を空ける</p>
+                <p>・今すぐやらないタスクは一度削除して頭の外に出す</p>
+            </div>
+            <div class="flex justify-end">
+                <button onclick="closeModal()" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm smooth-transition shadow-md shadow-teal-600/20">
+                    わかりました（今の7つに集中する）
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- タスク編集モーダル -->
+    <div id="edit-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300 p-4">
+        <div class="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-100 transform scale-95 transition-transform duration-300" id="edit-modal-content">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-slate-900">タスクの編集</h3>
+                <button onclick="closeEditModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
+            </div>
+            <form id="edit-form" onsubmit="handleEditSubmit(event)" class="space-y-4">
+                <input type="hidden" id="edit-task-id">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">タスク名</label>
+                    <input type="text" id="edit-task-title" required class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">カテゴリ</label>
+                        <select id="edit-task-category" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                            <option value="habit">🌱 習慣</option>
+                            <option value="work">💼 仕事</option>
+                            <option value="study">📚 学習</option>
+                            <option value="health">💪 健康</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">所要時間</label>
+                        <select id="edit-task-duration" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                            <option value="15">15分</option>
+                            <option value="30">30分</option>
+                            <option value="45">45分</option>
+                            <option value="60">60分</option>
+                            <option value="90">90分</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between pt-2">
+                    <label class="flex items-center space-x-2.5 cursor-pointer">
+                        <input type="checkbox" id="edit-task-is-habit" class="w-4 h-4 text-teal-600 rounded border-slate-300 focus:ring-teal-500">
+                        <span class="text-sm font-medium text-slate-700">毎日の習慣として設定</span>
+                    </label>
+                </div>
+                <div class="flex justify-end space-x-2.5 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeEditModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-sm smooth-transition">キャンセル</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm smooth-transition">保存する</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ヘッダー -->
+    <header class="bg-white/90 backdrop-blur-md border-b border-slate-200/70 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-500 flex items-center justify-center text-white font-bold text-lg shadow-sm">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1 class="font-bold text-slate-900 text-lg tracking-tight">CogniWheel</h1>
+                        <span class="hidden sm:inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200/60">コグニホイール</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500">ワーキングメモリを守る円グラフ型タスク管理</p>
+                </div>
+            </div>
+            
+            <!-- ワーキングメモリ使用状況バッジ -->
+            <div class="flex items-center space-x-3">
+                <div id="memory-status-pill" class="px-3.5 py-1.5 rounded-2xl border text-xs font-bold flex items-center space-x-2 smooth-transition bg-teal-50/80 border-teal-200 text-teal-800">
+                    <span id="memory-status-dot" class="w-2 h-2 rounded-full bg-teal-500"></span>
+                    <span>メモリ枠: <strong id="header-count" class="text-sm">5</strong> / 7 枠使用中</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+
+        <!-- 左カラム：円グラフ（認知ホイール）＆ メモリインジケーター (5カラム) -->
+        <div class="lg:col-span-5 space-y-6">
+
+            <!-- ワーキングメモリ・スロットゲージカード -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/70">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center space-x-2">
+                        <span class="text-base">🧠</span>
+                        <h2 class="font-bold text-slate-800 text-sm">脳内ワーキングメモリ容量</h2>
+                    </div>
+                    <span id="cognitive-load-label" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">最適ゾーン（5〜7枠）</span>
+                </div>
+                <p class="text-xs text-slate-500 mb-4 leading-relaxed">
+                    人間が一度に意識できる上限は<strong>7個</strong>まで。余白を残すことで深い集中が生まれます。
+                </p>
+
+                <!-- 7スロットの視覚インジケーター -->
+                <div id="slot-gauge" class="grid grid-cols-7 gap-2 mb-2">
+                    <!-- JSで7つのスロットを描画 -->
+                </div>
+                <div class="flex justify-between text-[11px] text-slate-400 font-medium px-0.5">
+                    <span>1（軽快）</span>
+                    <span>5（推奨目安）</span>
+                    <span>7（上限）</span>
+                </div>
+            </div>
+
+            <!-- インタラクティブ円グラフカード -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/70 flex flex-col items-center">
+                <div class="w-full flex justify-between items-center mb-2">
+                    <div>
+                        <h3 class="font-bold text-slate-900 text-base">今日の認知ホイール</h3>
+                        <p class="text-[11px] text-slate-400">所要時間の比率とメモリ余白を可視化</p>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs font-bold text-slate-700" id="total-time-display">合計 135分</span>
+                        <span class="block text-[10px] text-slate-400">空きメモリ: <strong id="free-slots-text" class="text-teal-600">2枠</strong></span>
+                    </div>
+                </div>
+
+                <!-- SVGドーナツ型円グラフ -->
+                <div class="relative w-64 h-64 sm:w-72 sm:h-72 my-3 flex items-center justify-center select-none">
+                    <svg class="w-full h-full transform -rotate-90 overflow-visible" viewBox="0 0 100 100" id="pie-svg">
+                        <!-- JSでセグメントと空き容量を描画 -->
+                    </svg>
+                    
+                    <!-- 中央のステータス表示（ホバー時は該当タスク詳細を表示） -->
+                    <div id="chart-center-info" class="absolute inset-0 m-auto w-36 h-36 sm:w-40 sm:h-40 bg-white rounded-full flex flex-col items-center justify-center shadow-inner border border-slate-100 p-3 text-center smooth-transition">
+                        <span class="text-[11px] font-semibold text-slate-400">使用メモリ枠</span>
+                        <div class="flex items-baseline space-x-1 my-0.5">
+                            <span id="center-active-num" class="text-3xl font-bold text-slate-800">5</span>
+                            <span class="text-sm font-bold text-slate-400">/ 7</span>
+                        </div>
+                        <span id="center-sub-text" class="text-[11px] text-teal-600 font-semibold bg-teal-50 px-2.5 py-0.5 rounded-full">あと 2 枠追加可能</span>
+                    </div>
+                </div>
+
+                <!-- 凡例リスト -->
+                <div id="chart-legend" class="w-full mt-2 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <!-- JSで凡例を生成 -->
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 右カラム：新規タスク追加フォーム ＆ タスク一覧 (7カラム) -->
+        <div class="lg:col-span-7 space-y-6">
+
+            <!-- 新規タスク追加フォーム -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/70">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="font-bold text-slate-900 text-base flex items-center space-x-2">
+                        <span>新しいタスク・習慣を追加</span>
+                    </h3>
+                    <span class="text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
+                        残り枠: <strong id="slots-remaining" class="text-teal-700 font-bold">2</strong> / 7
+                    </span>
+                </div>
+                
+                <form id="task-form" onsubmit="handleAddTask(event)" class="space-y-4">
+                    <div>
+                        <label for="task-title" class="block text-xs font-bold text-slate-600 mb-1.5">タスク名 / 習慣にしたいこと</label>
+                        <input type="text" id="task-title" required placeholder="例：英単語15分、企画書の骨子作成、夜の読書..." 
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white smooth-transition">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="task-category" class="block text-xs font-bold text-slate-600 mb-1.5">カテゴリ</label>
+                            <select id="task-category" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white smooth-transition">
+                                <option value="habit">🌱 習慣（ルーティン）</option>
+                                <option value="work">💼 仕事・プロジェクト</option>
+                                <option value="study">📚 学習・インプット</option>
+                                <option value="health">💪 健康・ケア</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label for="task-duration" class="block text-xs font-bold text-slate-600 mb-1.5">目安の所要時間</label>
+                            <select id="task-duration" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white smooth-transition">
+                                <option value="15">15分（サクッと集中）</option>
+                                <option value="30" selected>30分（標準ブロック）</option>
+                                <option value="45">45分（しっかり集中）</option>
+                                <option value="60">60分（ディープワーク）</option>
+                                <option value="90">90分（ウルトラディアン周期）</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- 毎日の習慣トグルスイッチ -->
+                    <div class="flex items-center justify-between bg-slate-50/80 px-4 py-3 rounded-2xl border border-slate-200/60">
+                        <div class="flex items-center space-x-2.5">
+                            <span class="text-base">🔥</span>
+                            <div>
+                                <span class="text-xs font-bold text-slate-700 block">毎日の習慣として定着させる</span>
+                                <span class="text-[11px] text-slate-400">完了するたびに連続達成日数（ストリーク）が記録されます</span>
+                            </div>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="task-is-habit" class="sr-only peer">
+                            <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
+                        </label>
+                    </div>
+
+                    <button type="submit" id="add-btn" class="w-full py-3.5 px-5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-2xl shadow-md shadow-teal-600/15 smooth-transition flex items-center justify-center space-x-2 text-sm">
+                        <span>＋ ワーキングメモリに追加する</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- アクティブタスク一覧 -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/70">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-slate-900 text-base">アクティブなタスク（円グラフ連動）</h3>
+                        <p class="text-[11px] text-slate-400">完了チェックを入れるとメモリ枠が解放されます</p>
+                    </div>
+                    <span id="active-badge" class="text-xs font-bold text-teal-700 bg-teal-50 px-3 py-1 rounded-full">5件 進行中</span>
+                </div>
+
+                <div id="active-tasks-list" class="space-y-3">
+                    <!-- JSでアクティブタスクを描画 -->
+                </div>
+
+                <!-- 空状態 -->
+                <div id="empty-active-state" class="hidden py-10 text-center bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
+                    <div class="w-14 h-14 bg-white text-teal-600 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl shadow-sm">🌿</div>
+                    <h4 class="font-bold text-slate-700 text-sm mb-1">ワーキングメモリは完全にクリアです！</h4>
+                    <p class="text-slate-400 text-xs">頭の中がスッキリしています。次のタスクを最大7つまで登録できます。</p>
+                </div>
+            </div>
+
+            <!-- 今日の達成ログ（完了済みタスク） -->
+            <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/70">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center space-x-2">
+                        <span class="text-base">🎉</span>
+                        <h3 class="font-bold text-slate-900 text-base">今日の達成ログ</h3>
+                    </div>
+                    <span id="completed-badge" class="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">1件 達成済み</span>
+                </div>
+
+                <div id="completed-tasks-list" class="space-y-2.5">
+                    <!-- JSで完了タスクを描画 -->
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- フッター -->
+    <footer class="bg-white border-t border-slate-200/70 mt-10 py-6">
+        <div class="max-w-6xl mx-auto px-4 text-center text-xs text-slate-400">
+            CogniWheel（コグニホイール） — 認知科学のマジカルナンバー（5±2）で「やり抜く力」を支えるタスク・習慣管理
+        </div>
+    </footer>
+
+    <!-- アプリケーションロジック -->
+    <script>
+        // 落ち着きと集中力を高めるパステル〜アースカラーパレット
+        const colorPalette = [
+            { hex: "#84A59D", name: "セージグリーン" },
+            { hex: "#8ECAE6", name: "ソフトスカイ" },
+            { hex: "#F6BD60", name: "ウォームアンバー" },
+            { hex: "#CDB4DB", name: "カームラベンダー" },
+            { hex: "#F28482", name: "ソフトコーラル" },
+            { hex: "#90BE6D", name: "リーフグリーン" },
+            { hex: "#A8DADC", name: "ミストブルー" }
+        ];
+
+        // 初期サンプルデータ（5件のアクティブタスク＋1件の完了済みタスク）
+        let tasks = [
+            {
+                id: 1,
+                title: "朝のストレッチ・白湯",
+                category: "habit",
+                duration: 15,
+                isHabit: true,
+                streak: 12,
+                completed: false,
+                color: colorPalette[0].hex
+            },
+            {
+                id: 2,
+                title: "企画書の骨子作成",
+                category: "work",
+                duration: 45,
+                isHabit: false,
+                streak: 0,
+                completed: false,
+                color: colorPalette[1].hex
+            },
+            {
+                id: 3,
+                title: "英単語15分",
+                category: "study",
+                duration: 15,
+                isHabit: true,
+                streak: 5,
+                completed: false,
+                color: colorPalette[2].hex
+            },
+            {
+                id: 4,
+                title: "読書・インプット",
+                category: "study",
+                duration: 30,
+                isHabit: true,
+                streak: 8,
+                completed: false,
+                color: colorPalette[3].hex
+            },
+            {
+                id: 5,
+                title: "メール返信まとめ",
+                category: "work",
+                duration: 30,
+                isHabit: false,
+                streak: 0,
+                completed: false,
+                color: colorPalette[4].hex
+            },
+            {
+                id: 6,
+                title: "デスク周りのリセット整理",
+                category: "habit",
+                duration: 15,
+                isHabit: true,
+                streak: 4,
+                completed: true,
+                color: colorPalette[5].hex
+            }
+        ];
+
+        let hoveredTaskId = null;
+        const MAX_SLOTS = 7;
+
+        // トースト通知表示
+        function showToast(message, icon = "✨") {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = message;
+            document.getElementById('toast-icon').textContent = icon;
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3200);
+        }
+
+        // 上限警告モーダル制御
+        function openModal() {
+            const modal = document.getElementById('limit-modal');
+            const content = document.getElementById('modal-content');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('limit-modal');
+            const content = document.getElementById('modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.remove('scale-100');
+            content.classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 250);
+        }
+
+        // 編集モーダル制御
+        function openEditModal(id) {
+            const task = tasks.find(t => t.id === id);
+            if (!task) return;
+
+            document.getElementById('edit-task-id').value = task.id;
+            document.getElementById('edit-task-title').value = task.title;
+            document.getElementById('edit-task-category').value = task.category;
+            document.getElementById('edit-task-duration').value = task.duration;
+            document.getElementById('edit-task-is-habit').checked = task.isHabit;
+
+            const modal = document.getElementById('edit-modal');
+            const content = document.getElementById('edit-modal-content');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('edit-modal');
+            const content = document.getElementById('edit-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.remove('scale-100');
+            content.classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 250);
+        }
+
+        function handleEditSubmit(e) {
+            e.preventDefault();
+            const id = Number(document.getElementById('edit-task-id').value);
+            const task = tasks.find(t => t.id === id);
+            if (task) {
+                task.title = document.getElementById('edit-task-title').value.trim();
+                task.category = document.getElementById('edit-task-category').value;
+                task.duration = Number(document.getElementById('edit-task-duration').value);
+                task.isHabit = document.getElementById('edit-task-is-habit').checked;
+                if (task.isHabit && task.streak === 0) task.streak = 1;
+                renderApp();
+                closeEditModal();
+                showToast("タスクを更新しました", "✏️");
+            }
+        }
+
+        // カテゴリ情報取得
+        function getCategoryMeta(cat) {
+            const map = {
+                habit: { icon: "🌱", label: "習慣" },
+                work: { icon: "💼", label: "仕事" },
+                study: { icon: "📚", label: "学習" },
+                health: { icon: "💪", label: "健康" }
+            };
+            return map[cat] || { icon: "📌", label: "その他" };
+        }
+
+        // 紙吹雪エフェクト
+        function triggerCelebration() {
+            if (typeof confetti === 'function') {
+                confetti({
+                    particleCount: 45,
+                    spread: 60,
+                    origin: { y: 0.7 },
+                    colors: ['#84A59D', '#8ECAE6', '#F6BD60', '#CDB4DB', '#14B8A6']
+                });
+            }
+        }
+
+        // 全体レンダリング
+        function renderApp() {
+            const activeTasks = tasks.filter(t => !t.completed);
+            const completedTasks = tasks.filter(t => t.completed);
+            const activeCount = activeTasks.length;
+            const remainingSlots = Math.max(0, MAX_SLOTS - activeCount);
+
+            // ヘッダー・数値更新
+            document.getElementById('header-count').textContent = activeCount;
+            document.getElementById('slots-remaining').textContent = remainingSlots;
+            document.getElementById('active-badge').textContent = `${activeCount}件 進行中`;
+            document.getElementById('completed-badge').textContent = `${completedTasks.length}件 達成済み`;
+            document.getElementById('free-slots-text').textContent = `${remainingSlots}枠`;
+
+            const totalMinutes = activeTasks.reduce((sum, t) => sum + Number(t.duration), 0);
+            document.getElementById('total-time-display').textContent = `合計 ${totalMinutes}分`;
+
+            // 認知負荷ラベルとピルの色更新
+            const loadLabel = document.getElementById('cognitive-load-label');
+            const statusPill = document.getElementById('memory-status-pill');
+            const statusDot = document.getElementById('memory-status-dot');
+
+            if (activeCount <= 4) {
+                loadLabel.textContent = "余裕あり（軽快モード）";
+                loadLabel.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700";
+                statusPill.className = "px-3.5 py-1.5 rounded-2xl border text-xs font-bold flex items-center space-x-2 smooth-transition bg-teal-50/80 border-teal-200 text-teal-800";
+                statusDot.className = "w-2 h-2 rounded-full bg-teal-500";
+            } else if (activeCount <= 6) {
+                loadLabel.textContent = "最適ゾーン（5〜7枠）";
+                loadLabel.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700";
+                statusPill.className = "px-3.5 py-1.5 rounded-2xl border text-xs font-bold flex items-center space-x-2 smooth-transition bg-teal-50/80 border-teal-200 text-teal-800";
+                statusDot.className = "w-2 h-2 rounded-full bg-teal-500";
+            } else {
+                loadLabel.textContent = "上限到達（7 / 7枠）";
+                loadLabel.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800";
+                statusPill.className = "px-3.5 py-1.5 rounded-2xl border text-xs font-bold flex items-center space-x-2 smooth-transition bg-amber-50 border-amber-300 text-amber-900";
+                statusDot.className = "w-2 h-2 rounded-full bg-amber-500 animate-ping";
+            }
+
+            // 7スロットゲージの描画
+            const slotGauge = document.getElementById('slot-gauge');
+            slotGauge.innerHTML = '';
+            for (let i = 0; i < MAX_SLOTS; i++) {
+                const task = activeTasks[i];
+                const slotDiv = document.createElement('div');
+                if (task) {
+                    slotDiv.style.backgroundColor = task.color;
+                    slotDiv.className = "h-3.5 rounded-full shadow-xs smooth-transition cursor-pointer";
+                    slotDiv.title = `枠${i + 1}: ${task.title} (${task.duration}分)`;
+                    slotDiv.onmouseenter = () => highlightTask(task.id);
+                    slotDiv.onmouseleave = () => highlightTask(null);
+                } else {
+                    slotDiv.className = "h-3.5 rounded-full bg-slate-100 border border-dashed border-slate-300 smooth-transition";
+                    slotDiv.title = `枠${i + 1}: 空きメモリ`;
+                }
+                slotGauge.appendChild(slotDiv);
+            }
+
+            // アクティブタスクリスト描画
+            const activeList = document.getElementById('active-tasks-list');
+            const emptyState = document.getElementById('empty-active-state');
+            activeList.innerHTML = '';
+
+            if (activeTasks.length === 0) {
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+                activeTasks.forEach(task => {
+                    const meta = getCategoryMeta(task.category);
+                    const isHighlighted = hoveredTaskId === task.id;
+                    const card = document.createElement('div');
+                    card.id = `task-card-${task.id}`;
+                    card.className = `flex items-center justify-between p-4 rounded-2xl border smooth-transition group ${
+                        isHighlighted
+                            ? 'bg-teal-50/70 border-teal-400 shadow-sm scale-[1.01]'
+                            : 'bg-slate-50/80 hover:bg-white border-slate-200/80 hover:border-slate-300'
+                    }`;
+                    card.onmouseenter = () => highlightTask(task.id);
+                    card.onmouseleave = () => highlightTask(null);
+
+                    card.innerHTML = `
+                        <div class="flex items-center space-x-3.5 min-w-0">
+                            <button onclick="toggleComplete(${task.id})" title="完了してメモリから解放"
+                                class="w-6 h-6 rounded-full border-2 flex-shrink-0 flex items-center justify-center smooth-transition hover:scale-110 bg-white"
+                                style="border-color: ${task.color}">
+                                <span class="w-2.5 h-2.5 rounded-full opacity-0 hover:opacity-40 smooth-transition" style="background-color: ${task.color}"></span>
+                            </button>
+                            <div class="min-w-0">
+                                <div class="flex items-center flex-wrap gap-1.5">
+                                    <span class="font-bold text-slate-800 text-sm truncate">${escapeHtml(task.title)}</span>
+                                    ${task.isHabit ? `
+                                        <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/80 text-amber-800 border border-amber-200/60">
+                                            <span>🔥 習慣</span>
+                                            <span>${task.streak}日連続</span>
+                                        </span>
+                                    ` : ''}
+                                </div>
+                                <div class="flex items-center space-x-2.5 mt-1 text-xs text-slate-500">
+                                    <span class="inline-flex items-center space-x-1">
+                                        <span>${meta.icon}</span>
+                                        <span>${meta.label}</span>
+                                    </span>
+                                    <span>•</span>
+                                    <span class="font-semibold text-slate-600">⏱ ${task.duration}分</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center space-x-1.5 flex-shrink-0 ml-2">
+                            <span class="w-3.5 h-3.5 rounded-full mr-1 border border-black/5" style="background-color: ${task.color}" title="グラフカラー"></span>
+                            <button onclick="openEditModal(${task.id})" class="p-2 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-xl smooth-transition" title="編集">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
+                            </button>
+                            <button onclick="deleteTask(${task.id})" class="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl smooth-transition" title="削除">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            </button>
+                        </div>
+                    `;
+                    activeList.appendChild(card);
+                });
+            }
+
+            // 完了ログリスト描画
+            const completedList = document.getElementById('completed-tasks-list');
+            completedList.innerHTML = '';
+            if (completedTasks.length === 0) {
+                completedList.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">まだ完了したタスクはありません。1つずつ片付けて脳をスッキリさせましょう！</p>`;
+            } else {
+                completedTasks.forEach(task => {
+                    const item = document.createElement('div');
+                    item.className = "flex items-center justify-between p-3.5 bg-slate-50/70 border border-slate-100 rounded-2xl smooth-transition hover:bg-slate-50";
+                    item.innerHTML = `
+                        <div class="flex items-center space-x-3 min-w-0">
+                            <button onclick="toggleComplete(${task.id})" title="未完了に戻す"
+                                class="w-5 h-5 rounded-full bg-emerald-500 text-white flex-shrink-0 flex items-center justify-center text-xs font-bold hover:bg-emerald-600 smooth-transition">
+                                ✓
+                            </button>
+                            <div class="min-w-0">
+                                <div class="flex items-center space-x-2">
+                                    <span class="text-sm font-medium text-slate-500 line-through truncate">${escapeHtml(task.title)}</span>
+                                    ${task.isHabit ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">🔥 ${task.streak}日達成</span>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                        <button onclick="deleteTask(${task.id})" class="text-xs text-slate-400 hover:text-rose-500 px-2 py-1 rounded-lg smooth-transition flex-shrink-0">削除</button>
+                    `;
+                    completedList.appendChild(item);
+                });
+            }
+
+            renderPieChart(activeTasks);
+            updateCenterInfo(activeTasks);
+        }
+
+        // ホバー時のハイライト連動
+        function highlightTask(taskId) {
+            if (hoveredTaskId === taskId) return;
+            hoveredTaskId = taskId;
+
+            const activeTasks = tasks.filter(t => !t.completed);
+            // カードのスタイル更新
+            activeTasks.forEach(t => {
+                const card = document.getElementById(`task-card-${t.id}`);
+                if (card) {
+                    if (hoveredTaskId === t.id) {
+                        card.classList.add('bg-teal-50/70', 'border-teal-400', 'shadow-sm', 'scale-[1.01]');
+                        card.classList.remove('bg-slate-50/80', 'border-slate-200/80');
+                    } else {
+                        card.classList.remove('bg-teal-50/70', 'border-teal-400', 'shadow-sm', 'scale-[1.01]');
+                        card.classList.add('bg-slate-50/80', 'border-slate-200/80');
+                    }
+                }
+
+                const slice = document.getElementById(`pie-slice-${t.id}`);
+                if (slice) {
+                    if (hoveredTaskId === null) {
+                        slice.classList.remove('highlighted', 'dimmed');
+                    } else if (hoveredTaskId === t.id) {
+                        slice.classList.add('highlighted');
+                        slice.classList.remove('dimmed');
+                    } else {
+                        slice.classList.add('dimmed');
+                        slice.classList.remove('highlighted');
+                    }
+                }
+            });
+
+            updateCenterInfo(activeTasks);
+        }
+
+        // 円グラフ中央の情報更新
+        function updateCenterInfo(activeTasks) {
+            const centerBox = document.getElementById('chart-center-info');
+            const remaining = Math.max(0, MAX_SLOTS - activeTasks.length);
+
+            if (hoveredTaskId !== null) {
+                const target = activeTasks.find(t => t.id === hoveredTaskId);
+                if (target) {
+                    const meta = getCategoryMeta(target.category);
+                    centerBox.innerHTML = `
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full text-slate-700 mb-1" style="background-color: ${target.color}40">${meta.icon} ${meta.label}</span>
+                        <p class="text-xs font-bold text-slate-800 line-clamp-2 leading-tight px-1">${escapeHtml(target.title)}</p>
+                        <span class="text-sm font-bold text-teal-700 mt-1">${target.duration}分</span>
+                    `;
+                    return;
+                }
+            }
+
+            centerBox.innerHTML = `
+                <span class="text-[11px] font-semibold text-slate-400">使用メモリ枠</span>
+                <div class="flex items-baseline space-x-1 my-0.5">
+                    <span class="text-3xl font-bold text-slate-800">${activeTasks.length}</span>
+                    <span class="text-sm font-bold text-slate-400">/ 7</span>
+                </div>
+                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                    remaining > 0 ? 'text-teal-700 bg-teal-50' : 'text-amber-800 bg-amber-100'
+                }">
+                    ${remaining > 0 ? `あと ${remaining} 枠の余白` : 'メモリ上限です'}
+                </span>
+            `;
+        }
+
+        // SVG円グラフ（ドーナツチャート＋空きメモリ余白の可視化）描画
+        function renderPieChart(activeTasks) {
+            const svg = document.getElementById('pie-svg');
+            const legend = document.getElementById('chart-legend');
+            svg.innerHTML = '';
+            legend.innerHTML = '';
+
+            const radius = 38;
+            const circumference = 2 * Math.PI * radius; // 約238.76
+
+            // 背景リング（空きメモリ領域を薄く可視化）
+            const bgCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            bgCircle.setAttribute("cx", "50");
+            bgCircle.setAttribute("cy", "50");
+            bgCircle.setAttribute("r", radius);
+            bgCircle.setAttribute("fill", "none");
+            bgCircle.setAttribute("stroke", "#E2E8F0");
+            bgCircle.setAttribute("stroke-width", "16");
+            bgCircle.setAttribute("stroke-dasharray", "3 2"); // 点線風に空き余白を表現
+            svg.appendChild(bgCircle);
+
+            if (activeTasks.length === 0) {
+                legend.innerHTML = `<span class="text-slate-400 col-span-2 text-center py-1">タスクを追加するとここに時間配分が表示されます</span>`;
+                return;
+            }
+
+            // 7枠のうち空き枠分も視覚的な「余白」として確保する計算
+            // 各空き枠に仮想的に15分の余白を割り当て、グラフ全体で「脳の余白」を直感的に見せる
+            const emptySlots = Math.max(0, MAX_SLOTS - activeTasks.length);
+            const emptySpaceWeight = emptySlots * 15;
+            const activeTotalDuration = activeTasks.reduce((sum, t) => sum + Number(t.duration), 0);
+            const totalChartWeight = activeTotalDuration + emptySpaceWeight;
+
+            let accumulatedLength = 0;
+
+            activeTasks.forEach((task) => {
+                const ratio = Number(task.duration) / totalChartWeight;
+                const sliceLength = ratio * circumference;
+                // セグメント間にわずかな隙間（1.5px）を入れて視認性アップ
+                const visibleLength = Math.max(0, sliceLength - 1.5);
+
+                const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                circle.setAttribute("id", `pie-slice-${task.id}`);
+                circle.setAttribute("cx", "50");
+                circle.setAttribute("cy", "50");
+                circle.setAttribute("r", radius);
+                circle.setAttribute("fill", "none");
+                circle.setAttribute("stroke", task.color);
+                circle.setAttribute("stroke-width", "17");
+                circle.setAttribute("stroke-dasharray", `${visibleLength} ${circumference}`);
+                circle.setAttribute("stroke-dashoffset", -accumulatedLength);
+                circle.setAttribute("class", "pie-slice");
+
+                // マウス・タップ連動
+                circle.addEventListener('mouseenter', () => highlightTask(task.id));
+                circle.addEventListener('mouseleave', () => highlightTask(null));
+                circle.addEventListener('click', () => highlightTask(hoveredTaskId === task.id ? null : task.id));
+
+                svg.appendChild(circle);
+                accumulatedLength += sliceLength;
+
+                // 凡例アイテム
+                const legItem = document.createElement('div');
+                legItem.className = "flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-slate-50/80 hover:bg-teal-50/60 cursor-pointer smooth-transition";
+                legItem.onmouseenter = () => highlightTask(task.id);
+                legItem.onmouseleave = () => highlightTask(null);
+                legItem.innerHTML = `
+                    <div class="flex items-center space-x-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${task.color}"></span>
+                        <span class="text-slate-700 font-medium truncate">${escapeHtml(task.title)}</span>
+                    </div>
+                    <span class="text-slate-400 font-semibold ml-1.5 flex-shrink-0">${task.duration}分</span>
+                `;
+                legend.appendChild(legItem);
+            });
+
+            // 空きメモリ余白の凡例表示
+            if (emptySlots > 0) {
+                const emptyLeg = document.createElement('div');
+                emptyLeg.className = "flex items-center justify-between px-2.5 py-1.5 rounded-xl border border-dashed border-slate-200 text-slate-400";
+                emptyLeg.innerHTML = `
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full border border-dashed border-slate-400"></span>
+                        <span>脳の余白（空き）</span>
+                    </div>
+                    <span class="font-semibold">${emptySlots}枠分</span>
+                `;
+                legend.appendChild(emptyLeg);
+            }
+        }
+
+        // 新規タスク追加処理
+        function handleAddTask(e) {
+            e.preventDefault();
+            const activeTasks = tasks.filter(t => !t.completed);
+
+            // マジカルナンバー7の厳格な制限チェック
+            if (activeTasks.length >= MAX_SLOTS) {
+                openModal();
+                return;
+            }
+
+            const titleInput = document.getElementById('task-title');
+            const categorySelect = document.getElementById('task-category');
+            const durationSelect = document.getElementById('task-duration');
+            const isHabitCheckbox = document.getElementById('task-is-habit');
+
+            const title = titleInput.value.trim();
+            if (!title) return;
+
+            // 使用されていない色を優先して割り当て
+            const usedColors = activeTasks.map(t => t.color);
+            const availableColor = colorPalette.find(c => !usedColors.includes(c.hex)) || colorPalette[tasks.length % colorPalette.length];
+
+            const newTask = {
+                id: Date.now(),
+                title: title,
+                category: categorySelect.value,
+                duration: Number(durationSelect.value),
+                isHabit: isHabitCheckbox.checked,
+                streak: isHabitCheckbox.checked ? 1 : 0,
+                completed: false,
+                color: availableColor.hex
+            };
+
+            tasks.unshift(newTask);
+            titleInput.value = '';
+            isHabitCheckbox.checked = false;
+
+            renderApp();
+            showToast(`「${newTask.title}」をメモリ枠に追加しました`, "🧠");
+        }
+
+        // タスク完了・未完了の切り替え
+        function toggleComplete(id) {
+            const task = tasks.find(t => t.id === id);
+            if (!task) return;
+
+            if (!task.completed) {
+                // 完了にする
+                task.completed = true;
+                if (task.isHabit) {
+                    task.streak += 1;
+                }
+                hoveredTaskId = null;
+                renderApp();
+                triggerCelebration();
+
+                if (task.isHabit) {
+                    showToast(`習慣達成！連続記録が ${task.streak}日 に伸びました！`, "🔥");
+                } else {
+                    showToast("タスク完了！ワーキングメモリが1枠解放されました", "🎉");
+                }
+            } else {
+                // 未完了（アクティブ）に戻す場合は上限チェック
+                const activeCount = tasks.filter(t => !t.completed).length;
+                if (activeCount >= MAX_SLOTS) {
+                    openModal();
+                    return;
+                }
+                task.completed = false;
+                if (task.isHabit && task.streak > 1) {
+                    task.streak -= 1;
+                }
+                renderApp();
+                showToast("タスクをアクティブに戻しました", "🔄");
+            }
+        }
+
+        // タスク削除
+        function deleteTask(id) {
+            tasks = tasks.filter(t => t.id !== id);
+            if (hoveredTaskId === id) hoveredTaskId = null;
+            renderApp();
+            showToast("タスクを削除し、メモリを整理しました", "🌿");
+        }
+
+        // XSS対策エスケープ
+        function escapeHtml(str) {
+            return str.replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                "'": '&#39;',
+                '"': '&quot;'
+            }[tag] || tag));
+        }
+
+        // 初期化
+        window.onload = function() {
+            renderApp();
+        };
+    </script>
+</body>
+</html>
